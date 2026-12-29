@@ -20,17 +20,14 @@
       "nama_posisi": "Administrasi Support",
       "deskripsi_pekerjaan": "Administrasi perkantoran, pengelolaan dokumen dan arsip surat, entri data, rekapitulasi laporan operasional, penguasaan Microsoft Office Excel Word PowerPoint, ketelitian administrasi, komunikasi dan koordinasi tim.",
       "cap_pengalaman_tahun": 5.0,
-      "max_pendidikan_skor": 4.0,
       "hard_requirements": {
         "min_pendidikan": "D3",
         "max_pendidikan": null,
-        "pendidikan_hard_req_murni": false,
         "wajib_pengalaman": false,
         "wajib_bidang_pengalaman": false,
         "label_bidang_pengalaman": null,
         "wajib_sertifikasi": [],
-        "wajib_gender": null,
-        "wajib_domisili_jateng": false
+        "wajib_gender": null
       },
       "kata_kunci_bidang": [],
       "sertifikasi_relevan": [],
@@ -78,17 +75,14 @@
       "nama_posisi": "Technical Support",
       "deskripsi_pekerjaan": "Technical support IT, troubleshooting hardware dan software komputer, instalasi sistem operasi, penanganan tiket kendala pengguna helpdesk, pemeliharaan jaringan LAN TCP/IP Mikrotik, database SQL, dan dukungan teknis aplikasi.",
       "cap_pengalaman_tahun": 5.0,
-      "max_pendidikan_skor": 4.0,
       "hard_requirements": {
         "min_pendidikan": "D4/S1",
         "max_pendidikan": null,
-        "pendidikan_hard_req_murni": false,
         "wajib_pengalaman": false,
         "wajib_bidang_pengalaman": false,
         "label_bidang_pengalaman": null,
         "wajib_sertifikasi": [],
-        "wajib_gender": null,
-        "wajib_domisili_jateng": false
+        "wajib_gender": null
       },
       "kata_kunci_bidang": [],
       "sertifikasi_relevan": ["mikrotik", "mtcna", "ccna", "comptia", "bnsp"],
@@ -145,17 +139,14 @@
       "nama_posisi": "Sales Marketing",
       "deskripsi_pekerjaan": "Sales dan marketing produk retail atau telekomunikasi, akuisisi pelanggan baru, presentasi dan negosiasi penawaran, pencapaian target penjualan bulanan, canvassing lapangan, dan menjaga hubungan baik dengan pelanggan.",
       "cap_pengalaman_tahun": 5.0,
-      "max_pendidikan_skor": 4.0,
       "hard_requirements": {
         "min_pendidikan": "SMA/SMK",
         "max_pendidikan": null,
-        "pendidikan_hard_req_murni": false,
         "wajib_pengalaman": true,
         "wajib_bidang_pengalaman": true,
         "label_bidang_pengalaman": "Penjualan / Ritel",
         "wajib_sertifikasi": [],
-        "wajib_gender": null,
-        "wajib_domisili_jateng": false
+        "wajib_gender": null
       },
       "kata_kunci_bidang": [
         "sales", "penjualan", "marketing", "retail", "ritel", "spg", "spb",
@@ -209,17 +200,14 @@
       "nama_posisi": "Security Pria",
       "deskripsi_pekerjaan": "Satuan pengamanan satpam security pria, penjagaan akses masuk gedung dan pabrik, patroli keamanan rutin, pemeriksaan tamu dan kendaraan, monitoring CCTV, tanggap darurat, kedisiplinan kerja shift, dan sertifikasi Gada Pratama.",
       "cap_pengalaman_tahun": 3.0,
-      "max_pendidikan_skor": 2.0,
       "hard_requirements": {
         "min_pendidikan": "SMA/SMK",
         "max_pendidikan": "D3",
-        "pendidikan_hard_req_murni": true,
         "wajib_pengalaman": false,
         "wajib_bidang_pengalaman": false,
         "label_bidang_pengalaman": null,
         "wajib_sertifikasi": [],
-        "wajib_gender": "pria",
-        "wajib_domisili_jateng": false
+        "wajib_gender": "pria"
       },
       "kata_kunci_bidang": [],
       "sertifikasi_relevan": ["gada pratama", "gada madya", "k3", "ahli k3", "bnsp"],
@@ -267,17 +255,14 @@
       "nama_posisi": "Security Wanita",
       "deskripsi_pekerjaan": "Satuan pengamanan satpam security wanita, pemeriksaan body checking tamu dan karyawan perempuan, penjagaan area lobi kantor atau pabrik, patroli keamanan, pelayanan ramah dan tegas, monitoring CCTV, dan sertifikasi Gada Pratama.",
       "cap_pengalaman_tahun": 3.0,
-      "max_pendidikan_skor": 2.0,
       "hard_requirements": {
         "min_pendidikan": "SMA/SMK",
         "max_pendidikan": "D3",
-        "pendidikan_hard_req_murni": true,
         "wajib_pengalaman": false,
         "wajib_bidang_pengalaman": false,
         "label_bidang_pengalaman": null,
         "wajib_sertifikasi": [],
-        "wajib_gender": "wanita",
-        "wajib_domisili_jateng": false
+        "wajib_gender": "wanita"
       },
       "kata_kunci_bidang": [],
       "sertifikasi_relevan": ["gada pratama", "gada madya", "k3", "ahli k3", "bnsp"],

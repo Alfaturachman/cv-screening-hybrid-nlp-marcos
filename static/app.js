@@ -343,7 +343,7 @@
   }
 
   function formatDomisiliChip(ext) {
-    if (ext.domisili_status === "jateng" || ext.domisili_status === "semarang" || ext.domisili_status === "jateng_lain") {
+    if (ext.domisili_status === "jateng") {
       return `Domisili: ${ext.domisili} (1,0)`;
     }
     if (ext.domisili_status === "luar_jateng") {
@@ -587,10 +587,7 @@
     els.editPendidikan.value = ext.pendidikan || "Tidak Terdeteksi";
     els.editPengalaman.value = String(ext.pengalaman_tahun ?? 0);
     els.editGender.value = ext.gender || "";
-    els.editDomisiliStatus.value =
-      ext.domisili_status === "semarang" || ext.domisili_status === "jateng_lain"
-        ? "jateng"
-        : (ext.domisili_status || "kosong");
+    els.editDomisiliStatus.value = ext.domisili_status || "kosong";
     els.editDomisiliLabel.value = ext.domisili && ext.domisili !== "Tidak Tercantum" ? ext.domisili : "";
     els.editSertifikasi.value = (ext.sertifikasi || []).join(", ");
 
@@ -726,7 +723,6 @@
     }
   }
 
-  // Event Listeners
   els.posisiSelect.addEventListener("change", () => {
     renderPositionDetails(els.posisiSelect.value);
   });

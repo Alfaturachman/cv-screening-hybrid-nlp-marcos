@@ -1,13 +1,3 @@
-"""
-Aplikasi Web Lokal - Prototipe Sistem Rekomendasi Screening CV
-Hybrid NLP (Rule-Based + Multilingual Sentence-BERT) + Reference-Bounded MARCOS
-Studi Kasus: 5 Posisi PT Kinarya Alihdaya Mandiri (Penempatan Jawa Tengah)
-
-Cara menjalankan:
-  python app.py
-Lalu buka browser ke: http://127.0.0.1:5000
-"""
-
 from __future__ import annotations
 
 from io import BytesIO
@@ -41,7 +31,7 @@ BASE_DIR = Path(__file__).parent
 CONFIG_PATH = BASE_DIR / "posisi_config.json"
 
 app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024  # Maks 25 MB per batch unggahan
+app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024
 
 _CONFIG_CACHE: dict[str, Any] = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
 _MATCHER: SemanticMatcher | None = None
@@ -49,7 +39,6 @@ _MATCHER_ERROR: str | None = None
 
 
 def get_matcher() -> SemanticMatcher:
-    """Inisialisasi model Sentence-BERT sekali (lazy singleton) agar respons web cepat."""
     global _MATCHER, _MATCHER_ERROR
     if _MATCHER is None:
         try:
@@ -76,8 +65,6 @@ def format_hard_requirements_label(pos_cfg: dict[str, Any]) -> list[str]:
             items.append("Memiliki pengalaman kerja")
     if hr.get("wajib_gender"):
         items.append(f"Jenis kelamin: {hr['wajib_gender'].title()}")
-    if hr.get("wajib_domisili_jateng"):
-        items.append("Domisili Jawa Tengah")
     for sert in hr.get("wajib_sertifikasi") or []:
         items.append(f"Memiliki sertifikasi {sert.upper()}")
     return items
@@ -89,11 +76,6 @@ def _resolve_kriteria_dan_ambang(
     custom_weights: dict[str, Any] | None = None,
     custom_ambang: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, float], bool]:
-    """
-    Menyusun konfigurasi kriteria dan ambang aktif:
-    - Mode Evaluasi ('evaluasi'): bobot & ambang DIBEKUKAN sesuai konfigurasi kalibrasi posisi.
-    - Mode Operasional ('operasional'): mengizinkan simulasi what-if bobot dan ambang oleh HRD.
-    """
     ambang_default = _CONFIG_CACHE["ambang_kategori_default"]
     kriteria_aktif = [dict(k) for k in pos_cfg["kriteria"]]
     ambang_aktif = {
@@ -157,11 +139,6 @@ def _evaluate_candidates_with_marcos(
     custom_ambang: dict[str, Any] | None = None,
     rejected_files: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
-    """
-    Menjalankan Tahap 4 (Filter Hard Requirements + 7 Langkah Reference-Bounded MARCOS)
-    dan Tahap 5 (4 Kategori, Kesenjangan v_ai - v_ij, Saran Tindak Lanjut).
-    Kandidat gagal syarat wajib dan Perlu Verifikasi HRD dikeluarkan dari matriks MARCOS.
-    """
     pos_cfg = _CONFIG_CACHE["posisi"][posisi_key]
     kriteria_aktif, ambang_aktif, is_operasional = _resolve_kriteria_dan_ambang(
         pos_cfg,
@@ -216,7 +193,6 @@ def _evaluate_candidates_with_marcos(
             vektor = [ambil_nilai_kriteria(k, ext, sim_sbert, pos_cfg) for k in kriteria_aktif]
             baris_matriks.append(vektor)
 
-    # Tahap 4B: Reference-Bounded MARCOS khusus kandidat berstatus 'lolos'
     label_lolos = [f"#{kandidat_records[i]['id']} {kandidat_records[i]['nama']}" for i in lolos_indices]
     matriks_np = np.array(baris_matriks, dtype=float) if baris_matriks else np.empty((0, len(kriteria_aktif)))
     marcos = calculate_marcos(label_lolos, matriks_np, kriteria_aktif)
@@ -232,7 +208,6 @@ def _evaluate_candidates_with_marcos(
         norm_map[orig_idx] = [float(v) for v in marcos.matriks_normalisasi.iloc[pos_i + 1].tolist()]
         gap_map[orig_idx] = [float(v) for v in marcos.matriks_kesenjangan.iloc[pos_i].tolist()]
 
-    # Tahap 5: 4 Kategori + Analisis Kesenjangan + Saran Tindak Lanjut
     for orig_idx, rec in enumerate(kandidat_records):
         kategori = klasifikasi_kategori(rec["f_K_i"], rec["status_syarat"], ambang_aktif)
         rec["kategori"] = kategori
@@ -254,7 +229,6 @@ def _evaluate_candidates_with_marcos(
         rec["tindak_lanjut"] = analisis["tindak_lanjut"]
         rec["saran_pelatihan"] = analisis["saran_pelatihan"]
 
-    # Urutkan: lolos (f_K_i desc) -> perlu_verifikasi -> gagal
     urutan_status = {"lolos": 0, "perlu_verifikasi": 1, "gagal": 2}
     kandidat_records.sort(
         key=lambda r: (urutan_status[r["status_syarat"]], -(r["f_K_i"] if r["f_K_i"] is not None else -1.0))
@@ -330,7 +304,6 @@ def run_screening_pipeline(
     custom_ambang: dict[str, Any] | None = None,
     rejected_files: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
-    """Menjalankan Tahap 2 (Hybrid NLP Rule-Based + Sentence-BERT) hingga Tahap 5."""
     pos_cfg = _CONFIG_CACHE["posisi"][posisi_key]
     matcher = get_matcher()
 
@@ -356,9 +329,6 @@ def run_screening_pipeline(
     )
 
 
-# ---------------------------------------------------------------------------
-# Routes Web & API
-# ---------------------------------------------------------------------------
 @app.get("/")
 def index() -> str:
     return render_template("index.html")
@@ -478,11 +448,6 @@ def api_sample():
 
 @app.post("/api/recalculate")
 def api_recalculate():
-    """
-    Menghitung ulang setelah:
-    - Tahap 3: Verifikasi & koreksi atribut oleh HRD (termasuk mengonfirmasi kandidat Perlu Verifikasi HRD)
-    - Tahap 4 (Mode Operasional): Simulasi what-if perubahan bobot kriteria & ambang kategori
-    """
     payload = request.get_json(silent=True) or {}
     posisi_key = str(payload.get("posisi_key", "")).strip()
     mode_operasi = str(payload.get("mode_operasi", "evaluasi")).strip().lower()
@@ -504,8 +469,7 @@ def api_recalculate():
         ext["skor_pendidikan"] = SKALA_PENDIDIKAN[pend]
 
         dom_status = ext.get("domisili_status", "kosong")
-        if dom_status in ("jateng", "semarang", "jateng_lain"):
-            ext["domisili_status"] = "jateng"
+        if dom_status == "jateng":
             ext["domisili_skor"] = 1.0
             ext["domisili_jateng"] = True
         elif dom_status == "luar_jateng":
@@ -542,7 +506,6 @@ def api_recalculate():
 
 @app.post("/api/export-excel")
 def api_export_excel():
-    """Mengekspor hasil screening (murni Sentence-BERT + Reference-Bounded MARCOS) ke Excel (.xlsx)."""
     payload = request.get_json(silent=True) or {}
     nama_posisi = str(payload.get("nama_posisi", "Posisi")).strip()
     kandidat = payload.get("kandidat") or []

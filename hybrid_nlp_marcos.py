@@ -1,26 +1,3 @@
-"""
-Prototipe Sistem Rekomendasi Screening CV
-Hybrid NLP (Rule-Based + Pretrained Multilingual Sentence-BERT) + Reference-Bounded MARCOS
-Kerangka Multi-Criteria Decision Analysis (MCDA) untuk 5 Posisi PT Kinarya Alihdaya Mandiri
-
-Selaras dengan BAB III Proposal Skripsi TA 1:
-- Tahap 1: Layout-Aware PDF Parsing (PyMuPDF berbasis blok koordinat, deteksi scanned PDF < 20 karakter)
-- Tahap 2: Hybrid NLP:
-    - Cabang A: Rule-Based Extraction (membedakan nilai 0 vs Kosong / Perlu Verifikasi HRD,
-      domisili Jawa Tengah 1.0 / Luar Jawa Tengah 0.7, aturan deterministik bidang pengalaman)
-    - Cabang B: Chunk-Aware Pretrained Multilingual Sentence-BERT (paraphrase-multilingual-MiniLM-L12-v2,
-      verifikasi tokenizer <= 128 token, JD chunking & renormalisasi, top-2 mean dengan kasus 1 chunk,
-      clipping [0, 1] via max(0, s) dan batas atas AI = 0.85)
-- Tahap 3: Validasi Atribut & Verifikasi HRD (Human-in-the-Loop) + Mode Evaluasi (Dibekukan) vs Mode Operasional (What-If)
-- Tahap 4: Filter Hard Requirements (gagal dikeluarkan dari matriks MARCOS) + 7 Langkah Reference-Bounded MARCOS
-- Tahap 5: Pemeringkatan, 4 Kategori (0.72 / 0.60 / 0.48), Analisis Kesenjangan (v_ai - v_ij), & Saran Tindak Lanjut
-
-Cara menjalankan (CLI):
-  python hybrid_nlp_marcos.py --list-posisi
-  python hybrid_nlp_marcos.py --posisi technical_support
-  python hybrid_nlp_marcos.py --posisi administrasi_support --pdf-dir "./contoh_cv_uji"
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -35,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 try:
-    import fitz  # PyMuPDF untuk layout-aware PDF parsing
+    import fitz
 except ImportError:
     fitz = None
 
@@ -45,9 +22,6 @@ except ImportError:
     SentenceTransformer = None
 
 
-# ---------------------------------------------------------------------------
-# Kamus Domain untuk Cabang A (Rule-Based NLP)
-# ---------------------------------------------------------------------------
 SKALA_PENDIDIKAN: dict[str, float] = {
     "Tidak Terdeteksi": 0.0,
     "SMA/SMK": 1.0,
@@ -56,14 +30,8 @@ SKALA_PENDIDIKAN: dict[str, float] = {
     "S2": 4.0,
 }
 
-KOTA_SEMARANG_UTAMA: list[str] = [
-    "kota semarang",
-    "kabupaten semarang",
-    "kab. semarang",
-    "semarang",
-]
-
-KOTA_JATENG_LAIN: list[str] = [
+KOTA_JATENG: list[str] = [
+    "kota semarang", "kabupaten semarang", "kab. semarang", "semarang",
     "surakarta", "solo", "salatiga", "magelang", "pekalongan",
     "tegal", "kudus", "pati", "jepara", "demak", "kendal", "ungaran",
     "klaten", "boyolali", "sragen", "karanganyar", "sukoharjo", "wonogiri",
@@ -93,11 +61,7 @@ KAMUS_SERTIFIKASI: list[str] = [
 MIN_CHARS_SCANNED_PDF = 20
 
 
-# ---------------------------------------------------------------------------
-# Tahap 1: Layout-Aware PDF Parsing (PyMuPDF berbasis blok koordinat)
-# ---------------------------------------------------------------------------
 def _sort_blocks_reading_order(blocks: list[tuple]) -> list[tuple]:
-    """Mengurutkan blok PDF per baris visual (toleransi vertikal ~14 pt) dari kiri ke kanan."""
     if not blocks:
         return []
     by_y = sorted(blocks, key=lambda b: (b[1], b[0]))
@@ -116,7 +80,6 @@ def _sort_blocks_reading_order(blocks: list[tuple]) -> list[tuple]:
 
 
 def _find_two_column_split(text_blocks: list[tuple], page_width: float) -> float | None:
-    """Mencari garis pemisah vertikal terbaik untuk CV 2 kolom (mendukung rasio 50:50 maupun 65:35 / 35:65)."""
     best_x = None
     best_score = -1
     for pct in range(28, 73, 2):
@@ -125,7 +88,6 @@ def _find_two_column_split(text_blocks: list[tuple], page_width: float) -> float
         kanan = [b for b in text_blocks if b[0] >= sx - 12.0 and b not in kiri]
         if len(kiri) >= 3 and len(kanan) >= 3:
             cross = len(text_blocks) - len(kiri) - len(kanan)
-            # Penalti jika banyak blok menyilang garis pemisah (ciri tata letak 1 kolom)
             score = min(len(kiri), len(kanan)) * 10 - cross * 25
             if cross <= 2 and score > best_score:
                 best_score = score
@@ -134,7 +96,6 @@ def _find_two_column_split(text_blocks: list[tuple], page_width: float) -> float
 
 
 def parse_pdf_layout_aware(pdf_path: Path) -> str:
-    """Membaca teks PDF per blok dengan memisahkan tata letak 2 kolom agar urutan baca tetap utuh."""
     if fitz is None:
         raise RuntimeError("PyMuPDF (fitz) belum terpasang. Jalankan: pip install pymupdf")
 
@@ -142,7 +103,7 @@ def parse_pdf_layout_aware(pdf_path: Path) -> str:
     halaman_teks: list[str] = []
 
     for page in doc:
-        blocks = page.get_text("blocks")  # (x0, y0, x1, y1, text, block_no, block_type)
+        blocks = page.get_text("blocks")
         text_blocks = [b for b in blocks if b[6] == 0 and b[4].strip()]
 
         split_x = _find_two_column_split(text_blocks, page.rect.width)
@@ -160,8 +121,6 @@ def parse_pdf_layout_aware(pdf_path: Path) -> str:
             kiri_sorted = sorted(kolom_kiri, key=lambda b: (b[1], b[0]))
             kanan_sorted = sorted(kolom_kanan, key=lambda b: (b[1], b[0]))
 
-            # Jika kolom kiri diawali sidebar kontak/biodata sedangkan header nama ada di puncak kolom kanan,
-            # utamakan kolom utama (kanan) lebih dulu agar nama kandidat di baris atas tidak tertukar sidebar.
             sidebar_awal = {"kontak", "contact", "data pribadi", "pribadi", "biodata", "keahlian", "skills", "info pribadi"}
             kiri_first = kiri_sorted[0][4].strip().splitlines()[0].strip().lower() if kiri_sorted else ""
             kanan_first = kanan_sorted[0][4].strip().splitlines()[0].strip().lower() if kanan_sorted else ""
@@ -187,19 +146,10 @@ def parse_pdf_layout_aware(pdf_path: Path) -> str:
 
 
 def is_scanned_pdf(teks: str, min_chars: int = MIN_CHARS_SCANNED_PDF) -> bool:
-    """Menandai PDF hasil pindai gambar jika panjang teks bersih < 20 karakter."""
     return len(re.sub(r"\s+", "", teks or "")) < min_chars
 
 
-# ---------------------------------------------------------------------------
-# Tahap 2A: Cabang A - Rule-Based NLP Extraction
-# ---------------------------------------------------------------------------
 def _extract_gender(teks_lower: str) -> str | None:
-    """
-    Mendeteksi jenis kelamin dari teks CV secara berurutan prioritas agar tidak keliru
-    terpicu frasa koordinasi (misal 'berkoordinasi dengan tim pengamanan pria' pada CV Security Wanita).
-    """
-    # 1. Label eksplisit (Jenis Kelamin / Gender / Sex) -> paling akurat
     m_label = re.search(
         r"(?:jenis\s+kelamin|kelamin|gender|sex)\s*[:\-]\s*(laki[\-\s]?laki|pria|male|perempuan|wanita|female)\b",
         teks_lower,
@@ -208,7 +158,6 @@ def _extract_gender(teks_lower: str) -> str | None:
         val = m_label.group(1)
         return "wanita" if val in ("perempuan", "wanita", "female") else "pria"
 
-    # Hapus frasa koordinasi/objek pihak lain agar tidak salah dikira gender pelamar
     teks_bersih = re.sub(
         r"\b(?:tim\s+pengamanan|rekan(?:\s+kerja)?|tamu|pengunjung|karyawan|peserta|nasabah|pelanggan)\s+"
         r"(?:pria|laki[\-\s]?laki|wanita|perempuan)\b",
@@ -216,7 +165,6 @@ def _extract_gender(teks_lower: str) -> str | None:
         teks_lower,
     )
 
-    # 2. Frasa peran/jabatan pelamar (misal "Security Wanita", "Security Officer Pria")
     peran_wanita = len(
         re.findall(
             r"\b(?:(?:security(?:\s+officer|\s+guard)?|satpam|satuan\s+pengamanan|pengamanan|"
@@ -236,7 +184,6 @@ def _extract_gender(teks_lower: str) -> str | None:
     if peran_pria > peran_wanita:
         return "pria"
 
-    # 3. Fallback jumlah kemunculan kata gender pada teks yang sudah dibersihkan
     n_wanita = len(re.findall(r"\b(?:perempuan|wanita|female)\b", teks_bersih))
     n_pria = len(re.findall(r"\b(?:laki[\-\s]?laki|pria|male)\b", teks_bersih))
     if n_wanita > n_pria:
@@ -247,17 +194,14 @@ def _extract_gender(teks_lower: str) -> str | None:
 
 
 def _extract_education_section(teks_lower: str) -> str:
-    """Mengekstrak bagian pendidikan (baik blok heading PENDIDIKAN maupun baris berlabel Pendidikan:)."""
     potongan: list[str] = []
 
-    # 1. Baris berlabel eksplisit (misal: "Pendidikan: S1 Teknik Informatika")
     for m in re.finditer(
         r"(?im)^\s*(?:pendidikan(?:\s+terakhir)?|education)\s*[:\-]\s*(.+)$",
         teks_lower,
     ):
         potongan.append(m.group(0).strip())
 
-    # 2. Blok seksi ber-heading (PENDIDIKAN / EDUCATION / RIWAYAT PENDIDIKAN)
     for m in re.finditer(
         r"(?im)(?:^|\n)\s*(?:riwayat\s+pendidikan|latar\s+belakang\s+pendidikan|educational\s+background|"
         r"academic\s+background|pendidikan|education)\s*(?:\n|\Z)"
@@ -276,14 +220,9 @@ def _extract_education_section(teks_lower: str) -> str:
 
 
 def _extract_domisili_zones(cv_text: str) -> list[str]:
-    """
-    Mengembalikan daftar zona teks berurutan prioritas untuk ekstraksi domisili,
-    agar alamat/kota di header & kontak tidak tertimpa kota perusahaan di pengalaman kerja.
-    """
     baris = [ln.strip() for ln in cv_text.splitlines() if ln.strip()]
     zones: list[str] = []
 
-    # Zona 1: Baris berlabel eksplisit (Domisili / Alamat / Lokasi / Address) + baris lanjutan bila terpotong
     label_lines: list[str] = []
     header_stop_re = re.compile(
         r"^(?:nama|whatsapp|no\.?\s*hp|no\.?\s*telepon|telepon|email|jenis\s+kelamin|gender|"
@@ -298,7 +237,6 @@ def _extract_domisili_zones(cv_text: str) -> list[str]:
             flags=re.IGNORECASE,
         ):
             segmen = ln
-            # Gabungkan 1 baris lanjutan jika baris alamat terpotong (misal "... Kab.\nKendal")
             if idx + 1 < len(baris):
                 nxt = baris[idx + 1]
                 if (
@@ -313,7 +251,6 @@ def _extract_domisili_zones(cv_text: str) -> list[str]:
     if label_lines:
         zones.append("\n".join(label_lines).lower())
 
-    # Zona 2: Header atas CV (sebelum seksi isi) + blok KONTAK / DATA PRIBADI + baris kontak (email/HP)
     section_re = re.compile(
         r"^(?:ringkasan(?:\s+profesional|\s+singkat)?|professional\s+summary|summary|"
         r"profil(?:\s+singkat|\s+profesional)?|profile|executive\s+profile|personal\s+profile|"
@@ -331,14 +268,12 @@ def _extract_domisili_zones(cv_text: str) -> list[str]:
     hp_re = re.compile(r"(?:\+?62[\s\-]?|0)8[\d\-\s]{7,15}")
 
     header_dan_kontak: list[str] = []
-    # Ambil baris header atas sebelum seksi pertama (maks 8 baris)
     for ln in baris[:8]:
         if section_re.match(ln):
             break
         if not kontak_re.match(ln):
             header_dan_kontak.append(ln)
 
-    # Ambil isi blok KONTAK / DATA PRIBADI di mana pun posisinya (misal sidebar kanan/kiri)
     i = 0
     while i < len(baris):
         if kontak_re.match(baris[i]):
@@ -350,7 +285,6 @@ def _extract_domisili_zones(cv_text: str) -> list[str]:
         else:
             i += 1
 
-    # Ambil baris kontak yang memuat email (@) atau nomor HP (menangani header kolom ke-2 pada CV 2 kolom)
     for ln in baris:
         if ("@" in ln or hp_re.search(ln)) and ln not in header_dan_kontak:
             header_dan_kontak.append(ln)
@@ -358,7 +292,6 @@ def _extract_domisili_zones(cv_text: str) -> list[str]:
     if header_dan_kontak:
         zones.append("\n".join(header_dan_kontak).lower())
 
-    # Zona 3: Frasa domisili eksplisit dalam kalimat (misal "berdomisili di Kudus") tanpa mengambil kota kantor/kampus
     self_dom = [
         m.group(0)
         for m in re.finditer(
@@ -373,11 +306,9 @@ def _extract_domisili_zones(cv_text: str) -> list[str]:
 
 
 def _detect_education_level(teks: str) -> tuple[str, bool]:
-    """Mendeteksi jenjang pendidikan tertinggi dari potongan teks (menghindari false positive 'data master')."""
     if not teks:
         return "Tidak Terdeteksi", False
 
-    # S2: hanya istilah/gelar pascasarjana, bukan kata 'master' berdiri sendiri seperti 'data master'
     if re.search(
         r"\b(s[\-\s]?2|strata\s*2|magister|pascasarjana|postgraduate|"
         r"master(?:'s)?\s+(?:of|in|degree)|"
@@ -412,7 +343,6 @@ def _detect_education_level(teks: str) -> tuple[str, bool]:
 
 
 def _extract_experience_section(teks_lower: str) -> tuple[str, bool]:
-    """Mengekstrak potongan bagian pengalaman kerja dan menandai apakah header pengalaman ada."""
     exp_section_match = re.search(
         r"(?:work\s+experience|pengalaman\s+kerja|riwayat\s+pekerjaan|pengalaman\s+profesional|experience)"
         r"([\s\S]*?)"
@@ -423,7 +353,6 @@ def _extract_experience_section(teks_lower: str) -> tuple[str, bool]:
     if exp_section_match:
         return exp_section_match.group(1), True
 
-    # Fallback: seluruh teks CV kecuali blok Education
     tanpa_edu = re.sub(
         r"(?:education|pendidikan)[\s\S]*?(?:\n\s*(?:skills|keterampilan|work\s+experience|pengalaman)|$)",
         " ",
@@ -491,7 +420,6 @@ _NON_NAME_WORDS = {
 
 
 def _ekstrak_nama_kandidat(cv_text: str, nama_fallback: str) -> str:
-    """Mengambil nama kandidat secara bersih (mengabaikan simbol, header seksi, kontak, & kalimat panjang)."""
     m_nama = re.search(r"(?:nama(?:\s+lengkap)?)\s*[:\-]\s*([^\n]+)", cv_text, flags=re.IGNORECASE)
     if m_nama:
         kandidat = re.sub(r"^[\s/\\|•·\-_*#:\[\]]+|[\s\[\]]+$", "", m_nama.group(1)).strip()
@@ -504,24 +432,19 @@ def _ekstrak_nama_kandidat(cv_text: str, nama_fallback: str) -> str:
         if not bersih:
             continue
         low = bersih.lower()
-        # Lewati header bagian standar CV
         if low in _NON_NAME_HEADERS or re.sub(r"[^a-z\s]", "", low).strip() in _NON_NAME_HEADERS:
             continue
-        # Lewati kontak (email, link, telepon >= 5 digit)
         if "@" in bersih or "http" in low or "www." in low:
             continue
         if len(re.findall(r"\d", bersih)) >= 5:
             continue
-        # Lewati baris lokasi/alamat/kategori dengan pemisah '&', '|', ',', '/', '('
         if any(ch in bersih for ch in ("|", "&", "/", "(", ")", ":")):
             continue
         if "jawa tengah" in low or re.match(r"^(?:kab\.?|kota|jl\.?)\b", low):
             continue
-        # Lewati kalimat deskriptif panjang (> 5 kata atau > 45 karakter atau kalimat berujung titik)
         words = bersih.split()
         if len(bersih) > 45 or len(words) > 5 or (bersih.endswith(".") and len(words) > 3):
             continue
-        # Lewati kata non-nama (skill, jabatan, kategori)
         word_tokens = {re.sub(r"[^a-z]", "", w.lower()) for w in words}
         if word_tokens & _NON_NAME_WORDS:
             continue
@@ -533,17 +456,10 @@ def _ekstrak_nama_kandidat(cv_text: str, nama_fallback: str) -> str:
 
 
 def extract_rule_based(cv_text: str, nama_fallback: str = "Kandidat") -> dict[str, Any]:
-    """
-    Mengekstrak atribut terstruktur dari teks CV menggunakan regex dan kamus terkontrol.
-    Membedakan secara tegas antara nilai 0 (atribut opsional tidak dimiliki) dan
-    kosong/tidak terbaca (memicu status Perlu Verifikasi HRD pada atribut wajib).
-    """
     teks_lower = cv_text.lower()
 
-    # 1. Nama kandidat
     nama = _ekstrak_nama_kandidat(cv_text, nama_fallback)
 
-    # 2. Nomor WhatsApp (format Indonesia: 08xx / +62 8xx / 628xx)
     m_wa = re.search(r"(?:\+?62[\s\-]?|0)8[\d\-\s]{7,15}", cv_text)
     whatsapp = re.sub(r"[\s\-]", "", m_wa.group(0)) if m_wa else "-"
     if whatsapp.startswith("0"):
@@ -555,33 +471,22 @@ def extract_rule_based(cv_text: str, nama_fallback: str = "Kandidat") -> dict[st
     else:
         whatsapp_link = "-"
 
-    # 3. Gender (prioritas label eksplisit & peran pelamar; bebas false positive 'tim pengamanan pria')
     gender = _extract_gender(teks_lower)
 
-    # 4. Domisili (prioritas: label Domisili/Alamat -> header & kontak -> frasa domisili eksplisit)
-    #    Tabel 4: Jawa Tengah (termasuk Semarang, Jepara, Sukoharjo, dll.) = 1.0;
-    #             Luar Jawa Tengah = 0.7 (tetap masuk pemeringkatan MARCOS); Kosong = Perlu Verifikasi HRD
     domisili_status = "kosong"
     domisili_skor = 0.0
     domisili_jateng = False
     domisili_label = "Tidak Tercantum"
 
     for zona in _extract_domisili_zones(cv_text):
-        semarang_hit = [k for k in KOTA_SEMARANG_UTAMA if re.search(rf"\b{re.escape(k)}\b", zona)]
-        jateng_hit = [k for k in KOTA_JATENG_LAIN if re.search(rf"\b{re.escape(k)}\b", zona)]
+        jateng_hit = [k for k in KOTA_JATENG if re.search(rf"\b{re.escape(k)}\b", zona)]
         luar_hit = [k for k in KOTA_LUAR_JATENG if re.search(rf"\b{re.escape(k)}\b", zona)]
 
-        if semarang_hit:
-            domisili_status = "jateng"
-            domisili_skor = 1.0
-            domisili_jateng = True
-            domisili_label = "Semarang"
-            break
         if jateng_hit:
             domisili_status = "jateng"
             domisili_skor = 1.0
             domisili_jateng = True
-            domisili_label = jateng_hit[0].title()
+            domisili_label = "Semarang" if "semarang" in jateng_hit[0] else jateng_hit[0].title()
             break
         if luar_hit:
             domisili_status = "luar_jateng"
@@ -590,14 +495,12 @@ def extract_rule_based(cv_text: str, nama_fallback: str = "Kandidat") -> dict[st
             domisili_label = f"{luar_hit[0].title()} (Luar Jateng)"
             break
 
-    # 5. Pendidikan tertinggi (prioritas di bagian PENDIDIKAN agar tidak tertimpa kata di pengalaman kerja)
     teks_pendidikan = _extract_education_section(teks_lower)
     pendidikan, pendidikan_terdeteksi = _detect_education_level(teks_pendidikan)
     pendidikan_dari_seksi = pendidikan_terdeteksi
     if not pendidikan_terdeteksi:
         pendidikan, pendidikan_terdeteksi = _detect_education_level(teks_lower)
 
-    # 6. Durasi pengalaman kerja (tahun) dengan interval merging
     teks_pengalaman, ada_bagian_pengalaman = _extract_experience_section(teks_lower)
 
     bulan_map = {
@@ -654,7 +557,6 @@ def extract_rule_based(cv_text: str, nama_fallback: str = "Kandidat") -> dict[st
         total_bulan = sum(e - s for s, e in merged)
         pengalaman_tahun = min(round(total_bulan / 12.0, 1), 15.0)
 
-    # Klaim eksplisit "X tahun pengalaman"
     m_exp = re.findall(r"(\d+(?:[.,]\d+)?)\s*\+?\s*(?:tahun|years?|yrs?)\b", teks_lower)
     if m_exp:
         klaim_tahun = min(max(float(x.replace(",", ".")) for x in m_exp), 15.0)
@@ -663,7 +565,6 @@ def extract_rule_based(cv_text: str, nama_fallback: str = "Kandidat") -> dict[st
         elif ("tentang saya" in teks_lower or "summary" in teks_lower) and pengalaman_tahun <= 1.5 and klaim_tahun >= 2.0:
             pengalaman_tahun = klaim_tahun
 
-    # Jika ada bagian pengalaman kerja berisi teks tetapi tanggal tidak terbaca (0 tahun)
     teks_exp_bersih = re.sub(r"\s+", " ", teks_pengalaman).strip()
     is_fresh_grad_explicit = bool(
         re.search(r"\b(fresh\s+graduate|lulusan\s+baru|belum\s+memiliki\s+pengalaman|0\s+tahun)\b", teks_lower)
@@ -675,7 +576,6 @@ def extract_rule_based(cv_text: str, nama_fallback: str = "Kandidat") -> dict[st
         and not is_fresh_grad_explicit
     )
 
-    # 7. Sertifikasi yang terdeteksi
     sertifikasi = [s for s in KAMUS_SERTIFIKASI if re.search(rf"\b{re.escape(s)}\b", teks_lower)]
 
     return {
@@ -693,17 +593,13 @@ def extract_rule_based(cv_text: str, nama_fallback: str = "Kandidat") -> dict[st
         "pengalaman_tahun": round(pengalaman_tahun, 2),
         "pengalaman_perlu_verifikasi": pengalaman_perlu_verifikasi,
         "teks_pengalaman": teks_exp_bersih[:2000],
-        "bidang_pengalaman_sesuai": None,  # None = otomatis via kamus; True/False = konfirmasi eksplisit HRD
+        "bidang_pengalaman_sesuai": None,
         "hrd_terverifikasi": False,
         "sertifikasi": sertifikasi,
         "jumlah_sertifikasi": len(sertifikasi),
     }
 
 
-# ---------------------------------------------------------------------------
-# Tahap 2B: Cabang B - Chunk-Aware Pretrained Multilingual Sentence-BERT
-# (Murni Multilingual Sentence-BERT, verifikasi tokenizer <= 128 token)
-# ---------------------------------------------------------------------------
 class SemanticMatcher:
     MODEL_NAME = "paraphrase-multilingual-MiniLM-L12-v2"
     MAX_TOKENS = 128
@@ -725,7 +621,6 @@ class SemanticMatcher:
         return len(self.tokenizer(text, add_special_tokens=True, truncation=False, verbose=False)["input_ids"])
 
     def _split_chunk_by_token_limit(self, text: str, max_tokens: int = MAX_TOKENS) -> list[str]:
-        """Memastikan setiap potongan teks benar-benar <= 128 token setelah subword tokenization."""
         if not text.strip():
             return []
         if self._count_tokens(text) <= max_tokens:
@@ -733,7 +628,6 @@ class SemanticMatcher:
 
         words = text.split()
         if len(words) <= 1:
-            # Kata tunggal sangat panjang: biarkan tokenizer memotong aman saat encode
             return [text]
 
         hasil: list[str] = []
@@ -755,10 +649,6 @@ class SemanticMatcher:
         max_words: int = MAX_WORDS_INITIAL,
         max_tokens: int = MAX_TOKENS,
     ) -> list[str]:
-        """
-        Memecah teks menjadi potongan <= 70 kata, lalu memverifikasi panjang tiap chunk
-        dengan tokenizer bawaan model agar tidak melebihi batas 128 token.
-        """
         baris = [ln.strip(" \t•-") for ln in text.splitlines() if ln.strip()]
         coarse_chunks: list[str] = []
         buf: list[str] = []
@@ -786,10 +676,6 @@ class SemanticMatcher:
         return verified_chunks or [text]
 
     def _encode_job_description(self, job_desc: str) -> np.ndarray:
-        """
-        Mengenkode deskripsi pekerjaan. Jika panjang JD > 128 token, JD dipecah,
-        embedding tiap potongan dirata-ratakan, lalu dinormalisasi ulang (L2) menjadi satu vektor acuan.
-        """
         jd_chunks = self.chunk_text_verified(job_desc)
         emb_jd = self.model.encode(jd_chunks, normalize_embeddings=True)
         if len(jd_chunks) == 1:
@@ -799,13 +685,6 @@ class SemanticMatcher:
         return mean_vec / norm if norm > 0 else mean_vec
 
     def similarity_sbert_detail(self, cv_text: str, job_desc: str) -> dict[str, Any]:
-        """
-        Menghitung Cosine Similarity chunk-aware Sentence-BERT:
-        - CV dipecah menjadi chunk <= 70 kata & diverifikasi <= 128 token
-        - Jika hanya 1 chunk: skor mengambil nilai chunk tunggal tersebut tanpa dibagi 2
-        - Jika >= 2 chunk: skor = top-2 mean Cosine Similarity
-        - Clipping [0, 1] melalui max(0.0, skor) sebelum masuk MARCOS
-        """
         chunks = self.chunk_text_verified(cv_text)
         emb_chunks = self.model.encode(chunks, normalize_embeddings=True)
         emb_job = self._encode_job_description(job_desc)
@@ -821,29 +700,15 @@ class SemanticMatcher:
         return {
             "skor": skor_clipped,
             "jumlah_chunk": len(chunks),
-            "skor_max_chunk": max(0.0, round(max(sims), 4)) if sims else 0.0,
         }
 
-    def similarity_sbert(self, cv_text: str, job_desc: str) -> float:
-        return float(self.similarity_sbert_detail(cv_text, job_desc)["skor"])
 
-
-# ---------------------------------------------------------------------------
-# Tahap 3 & 4A: Filter Hard Requirements & Deteksi Status Perlu Verifikasi HRD
-# ---------------------------------------------------------------------------
 def _cek_kata_kunci_bidang(teks_pengalaman: str, kata_kunci_bidang: list[str]) -> list[str]:
     teks_l = (teks_pengalaman or "").lower()
     return [kw for kw in kata_kunci_bidang if re.search(rf"\b{re.escape(kw.lower())}\b", teks_l)]
 
 
 def check_hard_requirements(extracted: dict[str, Any], pos_cfg: dict[str, Any]) -> dict[str, Any]:
-    """
-    Mengevaluasi Hard Requirements dan aturan deteksi atribut kosong / pengalaman bidang spesifik.
-    Mengembalikan status:
-    - "lolos"            : Memenuhi seluruh syarat wajib -> masuk matriks MARCOS
-    - "perlu_verifikasi" : Ada atribut wajib kosong/tidak terbaca atau bidang pengalaman perlu konfirmasi HRD
-    - "gagal"            : Terverifikasi tidak memenuhi syarat wajib -> dikeluarkan dari matriks MARCOS
-    """
     hard_rules = pos_cfg.get("hard_requirements", {})
     alasan_gagal: list[str] = []
     alasan_verifikasi: list[str] = []
@@ -851,7 +716,6 @@ def check_hard_requirements(extracted: dict[str, Any], pos_cfg: dict[str, Any]) 
 
     hrd_done = bool(extracted.get("hrd_terverifikasi", False))
 
-    # 1. Pendidikan (min / max)
     pend_label = extracted.get("pendidikan", "Tidak Terdeteksi")
     pend_skor = SKALA_PENDIDIKAN.get(pend_label, 0.0)
     pend_terdeteksi = pend_label != "Tidak Terdeteksi" and pend_skor > 0.0
@@ -870,19 +734,13 @@ def check_hard_requirements(extracted: dict[str, Any], pos_cfg: dict[str, Any]) 
             if pend_skor > max_skor:
                 alasan_gagal.append(f"Pendidikan ({pend_label}) melebihi kualifikasi posisi (maks. {max_pend})")
 
-    # 2. Domisili (Jawa Tengah = 1.0, Luar Jawa Tengah = 0.7 -> tetap masuk MARCOS;
-    #    jika domisili tidak tercantum di CV -> Perlu Verifikasi HRD)
     dom_status = extracted.get("domisili_status")
     if dom_status is None:
         dom_status = "jateng" if extracted.get("domisili_jateng") else "kosong"
 
     if dom_status == "kosong":
         alasan_verifikasi.append("Domisili tidak tercantum di teks CV (konfirmasi Jawa Tengah atau luar Jawa Tengah oleh HRD)")
-    elif hard_rules.get("wajib_domisili_jateng") and dom_status == "luar_jateng":
-        alasan_gagal.append(f"Domisili terdeteksi di luar Jawa Tengah ({extracted.get('domisili', '-')})")
 
-    # 4. Gender (Security Pria / Wanita: jika tidak tertulis di CV, ditetapkan otomatis sesuai posisi
-    #    dan tidak memicu Perlu Verifikasi HRD; hanya gugur bila eksplisit berlawanan jenis)
     wajib_gender = hard_rules.get("wajib_gender")
     if wajib_gender:
         gender = extracted.get("gender")
@@ -891,7 +749,6 @@ def check_hard_requirements(extracted: dict[str, Any], pos_cfg: dict[str, Any]) 
         elif gender.lower() != wajib_gender.lower():
             alasan_gagal.append(f"Jenis kelamin ({gender}) tidak sesuai syarat posisi ({wajib_gender})")
 
-    # 5. Pengalaman kerja & aturan deterministik bidang pengalaman spesifik
     exp_thn = float(extracted.get("pengalaman_tahun", 0.0) or 0.0)
     exp_perlu_verif = bool(extracted.get("pengalaman_perlu_verifikasi", False)) and not hrd_done
 
@@ -916,14 +773,12 @@ def check_hard_requirements(extracted: dict[str, Any], pos_cfg: dict[str, Any]) 
                     f"Pengalaman {exp_thn} thn terdeteksi, namun peran bidang {label_bidang} belum terbaca otomatis di riwayat kerja"
                 )
 
-    # 6. Sertifikasi wajib (jika ada di konfigurasi)
     wajib_sert = hard_rules.get("wajib_sertifikasi") or []
     sert_kandidat = [s.lower() for s in (extracted.get("sertifikasi") or [])]
     for s in wajib_sert:
         if s.lower() not in sert_kandidat:
             alasan_gagal.append(f"Tidak memiliki sertifikasi wajib: {s.upper()}")
 
-    # Penentuan status akhir: kegagalan terverifikasi selalu diprioritaskan; lalu perlu verifikasi; lalu lolos
     if alasan_gagal:
         status = "gagal"
     elif alasan_verifikasi:
@@ -941,16 +796,7 @@ def check_hard_requirements(extracted: dict[str, Any], pos_cfg: dict[str, Any]) 
     }
 
 
-# ---------------------------------------------------------------------------
-# Konversi Atribut Hybrid NLP ke Nilai Numerik Matriks MARCOS (Tabel 4)
-# ---------------------------------------------------------------------------
 def hitung_skor_sertifikasi(sertifikasi_kandidat: list[str], pos_cfg: dict[str, Any]) -> float:
-    """
-    Skala Tabel 4:
-    - 0.0: Tidak ada sertifikasi relevan
-    - 0.5: 1 sertifikasi pendukung relevan
-    - 1.0: >= 2 sertifikasi relevan ATAU memiliki sertifikasi utama posisi (mis. sertifikasi IT utama/K3/Gada Pratama)
-    """
     sert_lower = {s.strip().lower() for s in (sertifikasi_kandidat or []) if s.strip()}
     if not sert_lower:
         return 0.0
@@ -976,7 +822,6 @@ def ambil_nilai_kriteria(
     skor_semantik: float,
     pos_cfg: dict[str, Any],
 ) -> float:
-    """Mengonversi hasil Hybrid NLP menjadi nilai numerik x_ij sesuai skala Tabel 4."""
     sumber = kriteria_item["sumber"]
     ai_bound = float(kriteria_item.get("ai", 1.0))
 
@@ -991,27 +836,21 @@ def ambil_nilai_kriteria(
 
     if sumber == "rule_based_domisili":
         dom_status = extracted.get("domisili_status")
-        if dom_status in ("jateng", "semarang", "jateng_lain"):
+        if dom_status == "jateng":
             return 1.0
         if dom_status == "luar_jateng":
             return 0.7
-        if extracted.get("domisili_jateng"):
-            return 1.0
         return 0.0
 
     if sumber == "rule_based_sertifikasi":
         return hitung_skor_sertifikasi(extracted.get("sertifikasi") or [], pos_cfg)
 
     if sumber == "semantic_similarity":
-        # Clipping [0, 1] dan batas atas AI = 0.85 sesuai Tabel 4
         return round(min(ai_bound, max(0.0, float(skor_semantik))), 4)
 
     raise ValueError(f"Sumber kriteria tidak dikenal: {sumber}")
 
 
-# ---------------------------------------------------------------------------
-# Tahap 4B: Adaptasi Reference-Bounded MARCOS (7 Langkah, Stević et al., 2020)
-# ---------------------------------------------------------------------------
 @dataclass
 class MarcosResult:
     matriks_awal: pd.DataFrame
@@ -1026,18 +865,6 @@ def calculate_marcos(
     matriks_x: np.ndarray,
     kriteria_cfg: list[dict[str, Any]],
 ) -> MarcosResult:
-    """
-    Implementasi penuh 7 langkah Reference-Bounded MARCOS (Adaptasi Stević et al., 2020):
-    1. Matriks keputusan awal (m kandidat lolos x n kriteria)
-    2. Matriks keputusan diperluas (X) dengan baris AAI dan AI tetap spesifik per posisi (Tabel 4)
-    3. Normalisasi matriks (N): benefit n_ij = x_ij / x_ai, cost n_ij = x_ai / x_ij
-    4. Matriks terbobot (V): v_ij = n_ij * w_j serta jumlah terbobot S_i, S_aai, S_ai
-    5. Derajat utilitas K_i^- = S_i / S_aai dan K_i^+ = S_i / S_ai
-    6. Fungsi utilitas f(K_i^-), f(K_i^+), dan fungsi utilitas kompromi f(K_i)
-    7. Pemeringkatan alternatif + transparansi kesenjangan terbobot (v_ai - v_ij)
-
-    Berlaku konsisten untuk 1 CV maupun batch (mencegah rank reversal & bebas pembagian nol).
-    """
     kode_kolom = [c["kode"] for c in kriteria_cfg]
     n = len(kriteria_cfg)
 
@@ -1056,7 +883,6 @@ def calculate_marcos(
     bobot = bobot / bobot.sum()
     tipe = [c["tipe"].lower() for c in kriteria_cfg]
 
-    # Langkah 1 & 2: Bentuk matriks X diperluas dengan AAI dan AI tetap (Tabel 4)
     X = np.array(matriks_x, dtype=float).reshape(len(nama_kandidat), n)
     aai = np.array([float(c["aai"]) for c in kriteria_cfg], dtype=float)
     ai = np.array([float(c["ai"]) for c in kriteria_cfg], dtype=float)
@@ -1065,33 +891,27 @@ def calculate_marcos(
     index_ext = ["AAI"] + nama_kandidat + ["AI"]
     m = len(nama_kandidat)
 
-    # Langkah 3: Normalisasi matriks diperluas (N)
     N_ext = np.zeros_like(X_ext, dtype=float)
     for j in range(n):
         if tipe[j] == "benefit":
-            # x_ai > 0 di seluruh kriteria benefit -> bebas pembagian nol meski x_ij = 0
             N_ext[:, j] = X_ext[:, j] / ai[j]
         else:
             N_ext[:, j] = ai[j] / np.maximum(X_ext[:, j], 1e-9)
 
-    # Langkah 4: Matriks terbobot (V) dan jumlah terbobot S_i
     V_ext = N_ext * bobot
     S_ext = V_ext.sum(axis=1)
     S_aai = max(float(S_ext[0]), 1e-9)
     S_cand = np.maximum(S_ext[1 : m + 1], 1e-9)
     S_ai = max(float(S_ext[-1]), 1e-9)
 
-    # Langkah 5: Derajat utilitas K_i^- dan K_i^+
     K_minus = S_cand / S_aai
     K_plus = S_cand / S_ai
 
-    # Langkah 6: Fungsi utilitas f(K_i^-), f(K_i^+), dan f(K_i)
     f_K_minus = K_plus / (K_plus + K_minus)
     f_K_plus = K_minus / (K_plus + K_minus)
     denom = 1.0 + (1.0 - f_K_plus) / f_K_plus + (1.0 - f_K_minus) / f_K_minus
     f_K = (K_plus + K_minus) / denom
 
-    # Kesenjangan terbobot terhadap Solusi Ideal: delta_v_ij = v_ai - v_ij
     V_ai = V_ext[-1, :]
     V_cand = V_ext[1 : m + 1, :]
     Gap_cand = np.maximum(V_ai - V_cand, 0.0)
@@ -1115,9 +935,6 @@ def calculate_marcos(
     )
 
 
-# ---------------------------------------------------------------------------
-# Tahap 5: Lapisan Aturan Bisnis - 4 Kategori, Analisis Kesenjangan, & Saran
-# ---------------------------------------------------------------------------
 def klasifikasi_kategori(
     skor_fki: float | None,
     status_syarat: str,
@@ -1157,11 +974,6 @@ def analisis_rekomendasi_mcda(
     kategori: str,
     pos_cfg: dict[str, Any],
 ) -> dict[str, Any]:
-    """
-    Lapisan aturan bisnis sistem di atas keluaran MARCOS:
-    - Dekomposisi keunggulan dan kesenjangan terbobot (v_ai - v_ij) secara kontekstual
-    - Penyusunan saran tindak lanjut (wawancara, talent pool, pelatihan khusus, atau verifikasi HRD)
-    """
     base_training = PELATIHAN_KHUSUS_MAP.get(posisi_key, "Pembekalan kompetensi dasar sesuai kebutuhan posisi.")
 
     if status_syarat == "perlu_verifikasi":
@@ -1237,7 +1049,6 @@ def analisis_rekomendasi_mcda(
                 is_gap = True
                 gap_note = f"{k['nama']} belum tercantum"
         elif sumber == "rule_based_domisili":
-            # Domisili 0.7 (Luar Jawa Tengah) tetap masuk pemeringkatan namun dicatat sebagai pertimbangan penempatan
             if rasio < 0.75:
                 is_gap = True
                 gap_note = "Domisili di luar Jawa Tengah (konfirmasi kesiapan penempatan)"
@@ -1254,7 +1065,6 @@ def analisis_rekomendasi_mcda(
                 "label": gap_note,
             })
 
-    # Urutkan dari selisih terbobot (v_ai - v_ij) terbesar
     kesenjangan.sort(key=lambda item: item["gap_v"], reverse=True)
     celah_teks = (
         "; ".join(c["label"] for c in kesenjangan[:2])
@@ -1296,11 +1106,7 @@ def analisis_rekomendasi_mcda(
     }
 
 
-# ---------------------------------------------------------------------------
-# Generator Contoh Simulasi Cepat (4 Profil: Kuat, Menengah, Perlu Verifikasi, Gagal)
-# ---------------------------------------------------------------------------
 def buat_sample_umum(posisi_key: str, nama_posisi: str) -> list[dict[str, str]]:
-    """Menyediakan 4 profil CV simulasi untuk memperlihatkan seluruh alur Tahap 1-5 termasuk Perlu Verifikasi HRD."""
     contoh_khusus: dict[str, list[dict[str, str]]] = {
         "technical_support": [
             {
@@ -1398,7 +1204,6 @@ def buat_sample_umum(posisi_key: str, nama_posisi: str) -> list[dict[str, str]]:
     if posisi_key in contoh_khusus:
         return contoh_khusus[posisi_key]
 
-    # Generator umum adaptif untuk 3 posisi lainnya (administrasi_support, sales_marketing, security_wanita)
     gender_line = "Jenis Kelamin: Wanita\n" if posisi_key == "security_wanita" else "Jenis Kelamin: Pria\n"
     pend_kuat = "SMA/SMK" if posisi_key == "security_wanita" else "S1 Manajemen"
     pend_sedang = "D3" if posisi_key in ("administrasi_support", "security_wanita") else "SMA/SMK"
@@ -1451,9 +1256,6 @@ def buat_sample_umum(posisi_key: str, nama_posisi: str) -> list[dict[str, str]]:
     ]
 
 
-# ---------------------------------------------------------------------------
-# Eksekusi CLI Pipeline Screening Dinamis
-# ---------------------------------------------------------------------------
 def jalankan_screening(posisi_key: str, config_path: Path, pdf_dir: Path | None) -> None:
     cfg = json.loads(config_path.read_text(encoding="utf-8"))
     daftar_posisi = cfg["posisi"]
@@ -1520,7 +1322,6 @@ def jalankan_screening(posisi_key: str, config_path: Path, pdf_dir: Path | None)
             vektor = [ambil_nilai_kriteria(k, ext, sim_sbert, pos_cfg) for k in pos_cfg["kriteria"]]
             baris_matriks.append(vektor)
 
-    # Tahap 4: MARCOS hanya pada kandidat lolos syarat wajib
     if lolos_idx:
         nama_lolos = [catatan_semua[i]["nama"] for i in lolos_idx]
         marcos = calculate_marcos(nama_lolos, np.array(baris_matriks), pos_cfg["kriteria"])
@@ -1538,7 +1339,6 @@ def jalankan_screening(posisi_key: str, config_path: Path, pdf_dir: Path | None)
     else:
         print("\n[INFO] Tidak ada kandidat yang langsung lolos ke matriks MARCOS.")
 
-    # Urutkan: lolos (f_K_i desc) -> perlu_verifikasi -> gagal
     prioritas = {"lolos": 0, "perlu_verifikasi": 1, "gagal": 2}
     catatan_semua.sort(key=lambda r: (prioritas[r["status_syarat"]], -(r["f_K_i"] or -1.0)))
 
