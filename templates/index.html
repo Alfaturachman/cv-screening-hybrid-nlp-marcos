@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sistem Rekomendasi Screening CV - PT Kinarya Alihdaya Mandiri</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=3" />
+</head>
+<body>
+  <a class="skip-link" href="#mainWorkspace">Lewati ke area hasil screening</a>
+
+  <!-- Apple HIG Translucent Sticky Toolbar (1 translucent surface) -->
+  <header class="hig-toolbar" role="banner">
+    <div class="container toolbar-inner">
+      <div class="brand-group">
+        <div class="brand-mark" aria-hidden="true">KAM</div>
+        <div class="brand-copy">
+          <h1>Screening CV Hybrid NLP &amp; MARCOS</h1>
+          <p class="brand-subtitle">PT Kinarya Alihdaya Mandiri Regional Jawa Tengah</p>
+        </div>
+      </div>
+
+      <div id="engineStatus" class="engine-pill" aria-live="polite">
+        <span class="engine-dot" aria-hidden="true"></span>
+        <span class="engine-value">Memeriksa konfigurasi...</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="container app-shell">
+    <!-- Left Inspector: Input & Position Configuration -->
+    <aside class="inspector-column" aria-label="Pengaturan posisi dan unggah berkas CV">
+      <section class="hig-sheet" aria-labelledby="posHeading">
+        <div class="sheet-head">
+          <span class="step-tag">Tahap 1</span>
+          <h2 id="posHeading">Pilih Posisi Pekerjaan</h2>
+        </div>
+
+        <div class="field-group">
+          <label for="posisiSelect">Posisi Lowongan</label>
+          <div class="select-wrap">
+            <select id="posisiSelect" name="posisi" aria-describedby="jobDescBox"></select>
+            <svg class="select-chevron" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </div>
+        </div>
+
+        <div class="inset-group">
+          <h3 class="group-caption">Deskripsi Kualifikasi Acuan</h3>
+          <p id="jobDescBox" class="sheet-desc">Memuat detail posisi...</p>
+        </div>
+
+        <div class="inset-group">
+          <h3 class="group-caption">Syarat Wajib</h3>
+          <ul id="hardReqList" class="inset-list"></ul>
+        </div>
+
+        <details class="inset-disclosure">
+          <summary class="disclosure-summary">
+            <span>Kriteria, Bobot &amp; Batas AAI-AI</span>
+            <svg class="disclosure-chevron" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M6 4L10 8L6 12" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </summary>
+          <div class="table-scroll">
+            <table class="compact-table" id="criteriaTable">
+              <thead>
+                <tr>
+                  <th scope="col">Kode</th>
+                  <th scope="col">Kriteria</th>
+                  <th scope="col" class="num-col">AAI-AI</th>
+                  <th scope="col" class="num-col">Bobot</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+
+      <section class="hig-sheet" aria-labelledby="uploadHeading">
+        <div class="sheet-head">
+          <span class="step-tag">Tahap 2</span>
+          <h2 id="uploadHeading">Unggah Berkas CV PDF</h2>
+          <p class="sheet-desc">
+            Mendukung CV PDF teks 1 atau 2 kolom, bahasa Indonesia dan Inggris. PDF hasil pindai ditolak otomatis.
+          </p>
+        </div>
+
+        <form id="uploadForm" novalidate>
+          <div id="dropzone" class="dropzone">
+            <input id="fileInput" type="file" accept=".pdf,application/pdf" multiple class="file-input-hidden" />
+            <div class="dropzone-glyph" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                <path d="M12 15V4M12 4L7.5 8.5M12 4L16.5 8.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M4 15.5V17.5C4 18.88 5.12 20 6.5 20H17.5C18.88 20 20 18.88 20 17.5V15.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+              </svg>
+            </div>
+            <p class="dropzone-title">Tarik file CV PDF ke sini</p>
+            <p class="dropzone-hint">Satu atau banyak berkas sekaligus &middot; Maks. 25 MB per batch</p>
+            <button type="button" id="chooseFilesBtn" class="btn btn-tinted">Pilih File CV PDF</button>
+          </div>
+
+          <div id="selectedFilesWrap" class="selected-files" hidden>
+            <div class="selected-files-head">
+              <span id="selectedFilesCount">0 berkas dipilih</span>
+              <button type="button" id="clearFilesBtn" class="btn-text-danger">Hapus Semua</button>
+            </div>
+            <ul id="selectedFilesList" class="file-list"></ul>
+          </div>
+
+          <div class="action-stack">
+            <button type="submit" id="submitBtn" class="btn btn-primary">Proses Screening CV</button>
+            <button type="button" id="sampleBtn" class="btn btn-secondary">Muat Contoh Simulasi</button>
+          </div>
+        </form>
+      </section>
+    </aside>
+
+    <!-- Main Workspace: Feedback, Candidates, MCDA Tuning, Transparent MARCOS Matrix -->
+    <main id="mainWorkspace" class="workspace-column" tabindex="-1">
+      <div id="errorAlert" class="alert-bar alert-error" role="alert" hidden></div>
+      <div id="infoAlert" class="alert-bar alert-info" role="status" aria-live="polite" hidden></div>
+
+      <!-- Empty State -->
+      <section id="emptyState" class="hig-sheet state-panel" aria-labelledby="emptyHeading">
+        <div class="state-glyph" aria-hidden="true">
+          <svg width="36" height="36" viewBox="0 0 24 24" fill="none">
+            <path d="M14 2H7C5.9 2 5 2.9 5 4V20C5 21.1 5.9 22 7 22H17C18.1 22 19 21.1 19 20V7L14 2Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+            <path d="M14 2V7H19" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+            <path d="M8.5 13H15.5M8.5 16.5H13.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+        </div>
+        <h2 id="emptyHeading">Belum Ada Berkas CV yang Diproses</h2>
+        <p class="state-lead">
+          Pilih posisi pada panel kiri lalu unggah berkas CV PDF digital untuk menyaring dan memeringkat kandidat.
+        </p>
+        <div class="state-actions">
+          <button type="button" id="emptySampleBtn" class="btn btn-primary">Coba Contoh Simulasi</button>
+        </div>
+        <p class="state-footnote">
+          Pemrosesan berjalan lokal tanpa mengirim pesan otomatis dan tanpa menyimpan berkas permanen.
+        </p>
+      </section>
+
+      <!-- Loading State -->
+      <section id="loadingState" class="hig-sheet state-panel" hidden aria-live="polite">
+        <div class="hig-spinner" aria-hidden="true"></div>
+        <h2 id="loadingTitle">Memproses CV...</h2>
+        <p id="loadingDesc" class="state-lead">
+          Menghitung kecocokan semantik dan peringkat kandidat.
+        </p>
+      </section>
+
+      <!-- Results Workspace -->
+      <div id="resultsContainer" class="results-stack" hidden>
+        <!-- Primary Sheet: Ranked Candidates & HRD Actions -->
+        <section class="hig-sheet" aria-labelledby="resultTitle">
+          <div class="results-head">
+            <div class="results-title-block">
+              <span class="step-tag">Tahap 3 - 5 &middot; Hasil Rekomendasi</span>
+              <h2 id="resultTitle">Peringkat Kandidat</h2>
+              <p id="resultSubtitle" class="sheet-desc"></p>
+            </div>
+            <button type="button" id="exportBtn" class="btn btn-secondary btn-small">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M8 2.5V10M8 10L5 7M8 10L11 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M2.5 11.5V12.5C2.5 13.05 2.95 13.5 3.5 13.5H12.5C13.05 13.5 13.5 13.05 13.5 12.5V11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+              </svg>
+              <span>Ekspor Excel</span>
+            </button>
+          </div>
+
+          <div id="verifyBanner" class="inline-notice notice-verify" hidden>
+            <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.6" />
+              <path d="M10 6.5V10.5M10 13.5H10.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+            <div id="verifyBannerText"></div>
+          </div>
+
+          <div id="rejectedBox" class="inline-notice notice-warn" hidden></div>
+
+          <!-- Apple HIG Segmented Control: Filter by Status / Category -->
+          <div class="filter-bar">
+            <div id="categoryFilter" class="segmented-control" role="group" aria-label="Filter kandidat berdasarkan kategori rekomendasi"></div>
+          </div>
+
+          <div id="filterEmptyNotice" class="filter-empty" hidden>
+            Tidak ada kandidat pada kategori yang dipilih. Pilih tab <strong>Semua</strong> untuk melihat seluruh kandidat.
+          </div>
+
+          <div class="table-scroll">
+            <table class="results-table" id="resultsTable">
+              <thead>
+                <tr>
+                  <th scope="col" class="col-rank">Rank</th>
+                  <th scope="col">Kandidat &amp; Atribut CV</th>
+                  <th scope="col" class="col-score">MARCOS &amp; SBERT</th>
+                  <th scope="col">Status, Celah &amp; Tindak Lanjut</th>
+                  <th scope="col" class="col-act">Tindakan HRD</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Secondary Sheet: Mode Operasi & Pengaturan Bobot -->
+        <details class="hig-sheet disclosure-sheet" id="mcdaTuningCard">
+          <summary class="disclosure-sheet-summary">
+            <div>
+              <span class="step-tag">Mode Operasi &amp; Bobot</span>
+              <h2 id="mcdaHeading">Pengaturan Mode &amp; Bobot Kriteria</h2>
+              <p id="mcdaModeSummary" class="sheet-desc">
+                Mode Evaluasi aktif. Bobot dan ambang dibekukan sesuai konfigurasi bawaan.
+              </p>
+            </div>
+            <span class="disclosure-pill" id="mcdaModePill">
+              <span>Mode Evaluasi</span>
+              <svg class="disclosure-chevron" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M6 4L10 8L6 12" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </span>
+          </summary>
+
+          <div class="mcda-body">
+            <div class="mode-switch-bar">
+              <div>
+                <p class="mode-switch-title">Mode Operasi</p>
+                <p class="mode-switch-desc">
+                  Mode Evaluasi membekukan bobot untuk pengujian. Mode Operasional membuka penyesuaian bobot dan ambang.
+                </p>
+              </div>
+              <div class="segmented-control" role="group" aria-label="Pilih mode operasi sistem">
+                <button type="button" id="modeEvaluasiBtn" class="seg-btn is-active" aria-pressed="true">Mode Evaluasi</button>
+                <button type="button" id="modeOperasionalBtn" class="seg-btn" aria-pressed="false">Mode Operasional</button>
+              </div>
+            </div>
+
+            <div class="mcda-grid">
+              <div class="inset-group">
+                <div class="group-head-row">
+                  <h3 class="group-caption">Bobot Kriteria</h3>
+                  <span id="weightSumLabel" class="group-meta">Total: 100%</span>
+                </div>
+                <div id="mcdaWeightsWrap" class="mcda-inputs"></div>
+              </div>
+
+              <div class="inset-group">
+                <h3 class="group-caption">Ambang Kategori f(Ki)</h3>
+                <div class="mcda-inputs">
+                  <div class="mcda-row">
+                    <label for="thSangat">Sangat Direkomendasikan &ge;</label>
+                    <input type="number" id="thSangat" min="0.10" max="0.99" step="0.01" />
+                  </div>
+                  <div class="mcda-row">
+                    <label for="thRek">Direkomendasikan &ge;</label>
+                    <input type="number" id="thRek" min="0.05" max="0.95" step="0.01" />
+                  </div>
+                  <div class="mcda-row">
+                    <label for="thPert">Dapat Dipertimbangkan &ge;</label>
+                    <input type="number" id="thPert" min="0.01" max="0.90" step="0.01" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="mcda-actions">
+              <button type="button" id="applyMcdaBtn" class="btn btn-primary btn-small">Terapkan Perubahan</button>
+              <button type="button" id="resetMcdaBtn" class="btn btn-secondary btn-small">Reset Bawaan</button>
+            </div>
+          </div>
+        </details>
+
+        <!-- Tertiary Sheet: Transparent MARCOS Matrix -->
+        <section class="hig-sheet" aria-labelledby="matrixHeading">
+          <div class="matrix-head">
+            <div>
+              <span class="step-tag">Transparansi Perhitungan</span>
+              <h2 id="matrixHeading">Matriks MARCOS</h2>
+              <p class="sheet-desc">
+                Hanya kandidat lulus syarat wajib yang dihitung. Baris AI (target terbaik) di atas dan AAI (batas bawah) di bawah memakai batas tetap per posisi.
+              </p>
+            </div>
+            <div class="segmented-control" role="tablist" aria-label="Tahap matriks MARCOS">
+              <button type="button" class="seg-btn is-active" data-matrix="matriks_awal" role="tab" aria-selected="true">Matriks X</button>
+              <button type="button" class="seg-btn" data-matrix="matriks_normalisasi" role="tab" aria-selected="false">Normalisasi N</button>
+              <button type="button" class="seg-btn" data-matrix="matriks_terbobot" role="tab" aria-selected="false">Terbobot V</button>
+              <button type="button" class="seg-btn" data-matrix="matriks_kesenjangan" role="tab" aria-selected="false">Kesenjangan</button>
+              <button type="button" class="seg-btn" data-matrix="utilitas" role="tab" aria-selected="false">Utilitas f(Ki)</button>
+            </div>
+          </div>
+
+          <div id="matrixEmptyNotice" class="filter-empty" hidden>
+            Belum ada kandidat di matriks MARCOS. Selesaikan verifikasi HRD pada daftar di atas terlebih dahulu.
+          </div>
+
+          <div class="table-scroll" id="matrixTableWrap">
+            <table class="matrix-table" id="matrixTable">
+              <thead></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <footer class="site-footer" role="contentinfo">
+    <div class="container footer-inner">
+      <p>Prototipe Screening CV &middot; PT Kinarya Alihdaya Mandiri</p>
+      <p>Pemrosesan lokal &middot; Verifikasi HRD &middot; Tanpa kirim pesan otomatis</p>
+    </div>
+  </footer>
+
+  <!-- Apple HIG Modal Sheet: Verifikasi & Koreksi Data HRD -->
+  <div id="editModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle" hidden>
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div>
+          <span class="step-tag">Verifikasi HRD</span>
+          <h2 id="modalTitle">Verifikasi &amp; Koreksi Data Kandidat</h2>
+          <p class="sheet-desc">
+            Lengkapi atribut yang belum terbaca atau koreksi data sesuai isi asli CV. Peringkat MARCOS langsung dihitung ulang.
+          </p>
+        </div>
+        <button type="button" id="modalCloseBtn" class="btn-circle-close" aria-label="Tutup jendela verifikasi">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+
+      <div id="modalVerifyAlert" class="inline-notice notice-verify" hidden></div>
+
+      <form id="editForm">
+        <input type="hidden" id="editId" />
+
+        <div class="modal-grid">
+          <div class="field-group">
+            <label for="editNama">Nama Kandidat</label>
+            <input type="text" id="editNama" required />
+          </div>
+
+          <div class="field-group">
+            <label for="editPendidikan">Pendidikan Terakhir</label>
+            <div class="select-wrap">
+              <select id="editPendidikan">
+                <option value="Tidak Terdeteksi">Tidak Terdeteksi</option>
+                <option value="SMA/SMK">SMA/SMK</option>
+                <option value="D3">D3</option>
+                <option value="D4/S1">D4/S1</option>
+                <option value="S2">S2</option>
+              </select>
+              <svg class="select-chevron" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="editPengalaman">Durasi Pengalaman, Tahun</label>
+            <input type="number" id="editPengalaman" min="0" max="20" step="0.1" required />
+          </div>
+
+          <div class="field-group">
+            <label for="editGender">Jenis Kelamin</label>
+            <div class="select-wrap">
+              <select id="editGender">
+                <option value="">Tidak Tercantum</option>
+                <option value="pria">Pria</option>
+                <option value="wanita">Wanita</option>
+              </select>
+              <svg class="select-chevron" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="editDomisiliStatus">Domisili</label>
+            <div class="select-wrap">
+              <select id="editDomisiliStatus">
+                <option value="jateng">Jawa Tengah · Skor 1,0</option>
+                <option value="luar_jateng">Luar Jawa Tengah · Skor 0,7</option>
+                <option value="kosong">Belum Tercantum</option>
+              </select>
+              <svg class="select-chevron" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="editDomisiliLabel">Nama Kota / Kabupaten</label>
+            <input type="text" id="editDomisiliLabel" placeholder="Semarang, Kudus, Banyumas" />
+          </div>
+
+          <div class="field-group" id="editBidangGroup" hidden>
+            <label for="editBidangSesuai" id="editBidangLabel">Pengalaman Sesuai Bidang</label>
+            <div class="select-wrap">
+              <select id="editBidangSesuai">
+                <option value="auto">Otomatis dari CV</option>
+                <option value="true">Sesuai Bidang</option>
+                <option value="false">Tidak Sesuai Bidang</option>
+              </select>
+              <svg class="select-chevron" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="editSertifikasi">Sertifikasi Relevan, pisahkan koma</label>
+          <input type="text" id="editSertifikasi" placeholder="gada pratama, k3, mikrotik, ccna, bnsp" />
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" id="modalCancelBtn" class="btn btn-secondary">Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan &amp; Hitung Ulang</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='app.js') }}?v=4"></script>
+</body>
+</html>

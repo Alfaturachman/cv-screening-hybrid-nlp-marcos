@@ -1,0 +1,23 @@
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.env
+*.egg-info/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
+
+# Privasi data pelamar (UU PDP No. 27/2022)
+# Abaikan folder CV asli dan seluruh berkas PDF pelamar non-simulasi
+contoh_cv_asli/
+contoh_cv_simulasi/**/*.pdf
+!contoh_cv_simulasi/Simulasi*.pdf
+!contoh_cv_simulasi/**/Simulasi*.pdf
