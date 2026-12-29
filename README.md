@@ -1,8 +1,6 @@
-# Prototipe Sistem Rekomendasi Screening CV (Versi Aktif)
+# Sistem Rekomendasi Screening CV (Hybrid NLP & MARCOS)
 
-Prototipe web lokal dan CLI untuk Proposal Skripsi TA 1 dengan pendekatan **Hybrid Natural Language Processing** (*Rule-Based Extraction* + *Pretrained Multilingual Sentence-BERT*) dan **Adaptasi *Reference-Bounded* MARCOS** pada lima posisi rekrutmen PT Kinarya Alihdaya Mandiri (penempatan Jawa Tengah).
-
-Versi ini selaras penuh dengan naskah terbaru `Skripsi TA 1.docx` (murni menggunakan *Multilingual Sentence-BERT* tanpa TF-IDF).
+Prototipe aplikasi web lokal (Flask) dan CLI untuk penyaringan administrasi *Curriculum Vitae* (CV) menggunakan pendekatan **Hybrid Natural Language Processing** (*Rule-Based Extraction* + *Pretrained Multilingual Sentence-BERT*) dan **Adaptasi *Reference-Bounded* MARCOS** pada lima posisi rekrutmen PT Kinarya Alihdaya Mandiri (penempatan Jawa Tengah).
 
 ## Fitur Utama
 
@@ -27,25 +25,30 @@ Versi ini selaras penuh dengan naskah terbaru `Skripsi TA 1.docx` (murni menggun
 ## Struktur Folder
 
 ```text
-prototype/
+cv-screening-hybrid-nlp-marcos/
 ├── app.py                  # Server web Flask dan REST API lokal
 ├── hybrid_nlp_marcos.py    # Mesin Hybrid NLP (Rule-Based + SBERT) & 7 langkah MARCOS
 ├── posisi_config.json      # Konfigurasi 5 posisi, syarat wajib, bobot, dan batas AAI-AI
+├── requirements.txt        # Daftar dependensi Python
+├── .gitignore              # Proteksi privasi (mengecualikan CV pelamar asli)
 ├── templates/
-│   └── index.html          # Antarmuka web (Apple HIG)
+│   └── index.html          # Antarmuka web lokal
 ├── static/
 │   ├── app.js              # Logika antarmuka, modal verifikasi HRD, mode operasi, matriks
 │   └── style.css           # Gaya antarmuka responsif
-└── contoh_cv_asli/         # 5 folder posisi (150 berkas CV PDF simulasi untuk pengujian)
-└── contoh_cv_simulasi/     # 5 folder skenario simulasi per posisi (termasuk Perlu Verifikasi HRD)
+└── contoh_cv_simulasi/     # Berkas CV PDF simulasi (sintetis) untuk 5 posisi
 ```
+
+*(Catatan privasi: berkas CV pelamar asli tidak disertakan dalam repositori ini dan dikecualikan melalui `.gitignore` sesuai prinsip UU No. 27 Tahun 2022 tentang Pelindungan Data Pribadi.)*
 
 ## Prasyarat
 
-Python 3.10+ dengan pustaka berikut:
+Python 3.10+ dengan pustaka pada `requirements.txt`:
 
-```powershell
-pip install flask pymupdf sentence-transformers numpy pandas openpyxl
+```bash
+git clone https://github.com/Alfaturachman/cv-screening-hybrid-nlp-marcos.git
+cd cv-screening-hybrid-nlp-marcos
+pip install -r requirements.txt
 ```
 
 Model `paraphrase-multilingual-MiniLM-L12-v2` akan diunduh otomatis sekali saat pertama kali dijalankan dan disimpan di *cache* lokal Hugging Face.
@@ -54,27 +57,26 @@ Model `paraphrase-multilingual-MiniLM-L12-v2` akan diunduh otomatis sekali saat 
 
 ### 1. Mode Aplikasi Web (Disarankan)
 
-```powershell
-cd "d:\A11.2025.16609\SEMESTER 3\TUGAS AKHIR 1\ta 1\prototype"
+```bash
 python app.py
 ```
 
 Buka browser dan akses: `http://127.0.0.1:5000`
 
 - Pilih salah satu dari 5 posisi pada panel kiri.
-- Unggah satu atau beberapa berkas CV PDF (misalnya dari folder `contoh_cv_asli/` atau `contoh_cv_simulasi/`), atau klik **Coba Contoh Simulasi** untuk menguji alur lengkap termasuk status `Perlu Verifikasi HRD`.
+- Unggah satu atau beberapa berkas CV PDF (misalnya dari folder `contoh_cv_simulasi/`), atau klik **Coba Contoh Simulasi** untuk menguji alur lengkap termasuk status `Perlu Verifikasi HRD`.
 
 ### 2. Mode CLI (Terminal)
 
-```powershell
+```bash
 # Menampilkan daftar 5 posisi
 python hybrid_nlp_marcos.py --list-posisi
 
 # Menjalankan simulasi bawaan untuk satu posisi
 python hybrid_nlp_marcos.py --posisi technical_support
 
-# Menguji langsung berkas PDF di folder contoh_cv_asli
-python hybrid_nlp_marcos.py --posisi administrasi_support --pdf-dir ".\contoh_cv_asli\administrasi_support"
+# Menguji langsung berkas PDF simulasi
+python hybrid_nlp_marcos.py --posisi administrasi_support --pdf-dir "./contoh_cv_simulasi/Administrasi Support"
 ```
 
 ## Endpoint API Lokal
@@ -87,8 +89,3 @@ python hybrid_nlp_marcos.py --posisi administrasi_support --pdf-dir ".\contoh_cv
 | `POST` | `/api/sample` | Jalankan simulasi 4 profil (kuat, menengah, perlu verifikasi, gagal) |
 | `POST` | `/api/recalculate` | Hitung ulang setelah verifikasi/koreksi HRD atau simulasi *what-if* Mode Operasional |
 | `POST` | `/api/export-excel` | Unduh hasil rekomendasi dalam format Excel (`.xlsx`) |
-
-## Catatan Versi
-
-- Folder ini (`prototype/`) adalah **versi aktif** yang mengikuti proposal skripsi terbaru (tanpa eksperimen TF-IDF).
-- Versi arsip sebelumnya yang masih memuat komparasi *baseline* TF-IDF disimpan terpisah di folder `../prototype_tf-idf/`.
